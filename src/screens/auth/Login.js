@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Alert,
+  Image,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -11,9 +12,9 @@ import { useNavigation } from '@react-navigation/native';
 import CustomButton from '../../components/CustomButton';
 import CustomTextInput
   from '../../components/CustomTextInput';
-import { ROUTES } from '../../utils';
+import { IMG, ROUTES } from '../../utils';
 
-const Login = () => {
+const Login = ({ onLoginSuccess }) => {
   // GETTER //SETTER
   const [emailAdd, setEmailAdd] = useState('');
   const [password, setPassword] = useState('');
@@ -25,6 +26,11 @@ const Login = () => {
   return (
     <View style={styles.container}>
       <View style={styles.card}>
+        <Image
+          source={{ uri: IMG.LOGO }}
+          style={styles.logo}
+          resizeMode="contain"
+        />
         <Text style={styles.title}>Welcome Back</Text>
         <Text style={styles.subtitle}>
           Login to continue
@@ -55,13 +61,16 @@ const Login = () => {
           containerStyle={styles.loginButton}
           textStyle={styles.loginButtonText}
           onPress={() => {
-            if (emailAdd === '' && password === '') {
+            if (emailAdd.trim() === '' || password.trim() === '') {
               Alert.alert(
                 'Incorrect Credentials',
-                'Please try again!',
+                'Please enter email and password.',
               );
               return;
             }
+
+            // Change target route to ROUTES.PROFILE if you want Profile first.
+            onLoginSuccess?.(ROUTES.HOME);
           }}
         />
 
@@ -106,10 +115,16 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   title: {
+    marginTop: 8,
     fontSize: 28,
     fontWeight: '800',
     color: '#0f172a',
     textAlign: 'center',
+  },
+  logo: {
+    width: 120,
+    height: 120,
+    alignSelf: 'center',
   },
   subtitle: {
     marginTop: 6,
@@ -140,7 +155,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 20,
     width: '100%',
-    backgroundColor: '#2563eb',
+    backgroundColor: '#f82d63',
     borderRadius: 10,
   },
   loginButtonText: {

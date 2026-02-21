@@ -6,9 +6,9 @@ import ProfileScreen from '../screens/ProfileScreen';
 
 const Stack = createStackNavigator();
 
-const MainNavigation = () => {
+const MainNavigation = ({ initialRouteName = ROUTES.HOME }) => {
   return (
-    <Stack.Navigator initialRouteName={ROUTES.HOME}>
+    <Stack.Navigator initialRouteName={initialRouteName}>
       <Stack.Screen name={ROUTES.HOME} component={HomeScreen} />
       <Stack.Screen name={ROUTES.PROFILE} component={ProfileScreen} />
     </Stack.Navigator>

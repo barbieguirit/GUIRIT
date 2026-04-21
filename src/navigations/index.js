@@ -1,15 +1,14 @@
 import { NavigationContainer } from '@react-navigation/native';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Platform, StatusBar, useColorScheme } from 'react-native';
+import { useSelector } from 'react-redux';
 
 import AuthNav from './AuthNav';
 import MainNav from './MainNav';
-import { ROUTES } from '../utils';
 
 export default () => {
   const isDarkMode = useColorScheme() === 'dark';
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [postLoginRoute, setPostLoginRoute] = useState(ROUTES.HOME);
+  const { isLoggedIn = false } = useSelector(state => state.auth || {});
 
   useEffect(() => {
     if (Platform.OS === 'android') {
@@ -21,16 +20,7 @@ export default () => {
 
   return (
     <NavigationContainer>
-      {isLoggedIn ? (
-        <MainNav initialRouteName={postLoginRoute} />
-      ) : (
-        <AuthNav
-          onLoginSuccess={(targetRoute = ROUTES.HOME) => {
-            setPostLoginRoute(targetRoute);
-            setIsLoggedIn(true);
-          }}
-        />
-      )}
+      {isLoggedIn ? <MainNav /> : <AuthNav />}
     </NavigationContainer>
   );
 };

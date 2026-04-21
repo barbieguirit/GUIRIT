@@ -6,15 +6,13 @@ import Register from '../screens/auth/Register';
 
 const Stack = createStackNavigator();
 
-const AuthNavigation = ({ onLoginSuccess }) => {
+const AuthNavigation = () => {
   return (
     <Stack.Navigator
       initialRouteName={ROUTES.LOGIN}
       screenOptions={{ headerShown: false }}
     >
-      <Stack.Screen name={ROUTES.LOGIN}>
-        {props => <Login {...props} onLoginSuccess={onLoginSuccess} />}
-      </Stack.Screen>
+      <Stack.Screen name={ROUTES.LOGIN} component={Login} />
       <Stack.Screen name={ROUTES.REGISTER} component={Register} />
     </Stack.Navigator>
   );

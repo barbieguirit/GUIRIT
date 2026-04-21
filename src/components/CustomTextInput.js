@@ -1,5 +1,4 @@
-import { Text, View } from 'react-native';
-import { TextInput } from 'react-native-gesture-handler';
+import { Text, View, TextInput } from 'react-native'; // ✅ NO gesture-handler
 
 const CustomTextInput = ({
   placeholder,
@@ -8,20 +7,26 @@ const CustomTextInput = ({
   value,
   containerStyle,
   textStyle,
+  onChangeText,
+  secureTextEntry,
+  keyboardType,
+  onFocus,
+  onBlur,
+  placeholderTextColor,
 }) => {
   return (
     <View style={containerStyle}>
-      <Text style={labelStyle}>{label}</Text>
+      {label && <Text style={labelStyle}>{label}</Text>}
       <TextInput
         placeholder={placeholder}
-        onChangeText={value}
-        style={[
-          textStyle,
-          {
-            width: '100%',
-            borderBottomWidth: 1,
-          },
-        ]}
+        value={value}
+        onChangeText={onChangeText}
+        secureTextEntry={secureTextEntry}
+        keyboardType={keyboardType}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        style={textStyle}
+        placeholderTextColor={placeholderTextColor || '#999'}
       />
     </View>
   );

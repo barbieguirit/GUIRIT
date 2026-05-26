@@ -1,0 +1,45 @@
+%% Data Flow Diagram Level 1 - VeraBelle / GUIRIT_APPDEV
+%% Mermaid flowchart (DFD style)
+
+flowchart TD
+  %% External entities
+  Customer[(Customer\nMobile App / Browser)]
+  PayMongo[(PayMongo\nPayment Gateway)]
+  Admin[(Admin\nWeb Console)]
+
+  %% Processes
+  P1["1.0 Create Order"]
+  P2["2.0 Create Payment Intent"]
+  P3["3.0 Payment Processing (PayMongo)"]
+  P4["4.0 Confirm Payment & Update Order"]
+
+  %% Data stores
+  DB_Orders[(Orders DB)]
+  DB_Payments[(Payments DB)]
+
+  %% Flows
+  Customer -->|Place order, shipping, payment method| P1
+  P1 -->|Order details| DB_Orders
+  P1 -->|Request payment intent (amount, desc)| P2
+  P2 -->|Create intent via secret key| PayMongo
+  PayMongo -->|Client keys / payment method id| P3
+  Customer -->|Complete payment (redirect/3DS)| P3
+  P3 -->|Webhook / callback / return_url| P4
+  P4 -->|Update order status| DB_Orders
+  P4 -->|Store payment record| DB_Payments
+  Admin -->|View / manage orders| DB_Orders
+
+  style Customer fill:#f9f4ee,stroke:#8FAF8C
+  style PayMongo fill:#fff0f0,stroke:#C4A0A0
+  style Admin fill:#eef9f4,stroke:#8FAF8C
+  style DB_Orders fill:#f4f7ff,stroke:#7A6F6F
+  style DB_Payments fill:#f4f7ff,stroke:#7A6F6F
+  style P1 fill:#ffffff,stroke:#000000
+  style P2 fill:#ffffff,stroke:#000000
+  style P3 fill:#ffffff,stroke:#000000
+  style P4 fill:#ffffff,stroke:#000000
+
+  %% Notes
+  classDef note fill:#fff7cc,stroke:#e0b000;
+  Note["Note:\nReturn URL must be publicly reachable (ngrok or production)\nBackend should expose a public return route that deep-links to app or shows fallback."]:::note
+  P3 --> Note

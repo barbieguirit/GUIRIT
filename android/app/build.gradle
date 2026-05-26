@@ -24,6 +24,8 @@ react {
     // debuggableVariants = ["liteDebug", "prodDebug"]
 
     /* Bundling */
+    // Force debug variants to be bundled instead of requiring Metro at runtime.
+    debuggableVariants = []
     //   A list containing the node command and its flags. Default is just 'node'.
     // nodeExecutableAndArgs = ["node"]
     //
@@ -77,14 +79,40 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.project"
+    namespace "com.verabelle.app"
     defaultConfig {
-        applicationId "com.project"
+        applicationId "com.verabelle.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
     }
+    
+    // Fix autolinking package name - ensure correct BuildConfig reference
+    def fixAutolinkingPackageName = { buildType ->
+        def autolinkingFile = file("$buildDir/generated/autolinking/src/main/java/com/facebook/react/ReactNativeApplicationEntryPoint.java")
+        if (autolinkingFile.exists()) {
+            def content = autolinkingFile.text
+            // Replace com.project package with the correct app package
+            if (content.contains('com.project.BuildConfig')) {
+                content = content.replaceAll('com\\.project\\.BuildConfig', 'com.verabelle.app.BuildConfig')
+                autolinkingFile.text = content
+            }
+        }
+    }
+    
+    tasks.register('fixAutolinkingPackage') {
+        doLast {
+            fixAutolinkingPackageName('debug')
+        }
+    }
+    
+    tasks.whenTaskAdded { task ->
+        if (task.name in ['generateDebugSources', 'compileDebugJavaWithJavac']) {
+            task.dependsOn('fixAutolinkingPackage')
+        }
+    }
+    
     signingConfigs {
         debug {
             storeFile file('debug.keystore')
@@ -105,6 +133,11 @@ android {
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
     }
+
+    // Link fonts for react-native-vector-icons
+    project.ext.vectoricons = [
+        iconFontNames: [ 'Ionicons.ttf' ]
+    ]
 }
 
 dependencies {
@@ -117,3 +150,5 @@ dependencies {
         implementation jscFlavor
     }
 }
+apply plugin: 'com.google.gms.google-services'
+apply plugin: 'com.google.firebase.crashlytics'

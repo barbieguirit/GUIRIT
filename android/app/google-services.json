@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "12296552417",
+    "project_id": "verabelle-225e9",
+    "storage_bucket": "verabelle-225e9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:12296552417:android:25bc963d2ab32eb0929ca0",
+        "android_client_info": {
+          "package_name": "com.verabelle.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "12296552417-1ks5pe9pm1s64hbqjuqk127ajcda9i02.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.verabelle.app",
+            "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
+          }
+        },
+        {
+          "client_id": "12296552417-rg2p572j9n96affe3d3ds02kd5bk5kfn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA1AJvDxdOJMGbzDHLnrDMQgcrqSZ7Qjs8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "12296552417-rg2p572j9n96affe3d3ds02kd5bk5kfn.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

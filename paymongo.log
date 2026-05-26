@@ -1,0 +1,50 @@
+--------- beginning of main
+05-26 10:57:54.154 10830 10971 I ReactNativeJS: cart/addItem
+05-26 10:58:32.587 10830 10971 I ReactNativeJS: '[CheckoutScreen] paymongo payment_method response:', { data: 
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:    { id: 'pm_BQfjXfvEn89YRzBdHKMCWpaB',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:      type: 'payment_method',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:      attributes: 
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:       { livemode: false,
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:         type: 'gcash',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:         billing: 
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:          { address: 
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:             { city: '',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:               country: 'PH',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:               line1: 'Isugan',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:               line2: '',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:               postal_code: '',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:               state: '' },
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:            email: 'barboguirit@gmail.com',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:            name: 'Barbue Guritu',
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:            phone: '639274289761' },
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:         created_at: 1779764275,
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:         updated_at: 1779764275,
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:         details: null,
+05-26 10:58:32.587 10830 10971 I ReactNativeJS:         metadata: null } } }
+05-26 10:58:33.015 10830 10971 I ReactNativeJS: '[CheckoutScreen] paymongo attach response:', { data: 
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:    { id: 'pi_r3mNmSUJiSswBejdz5wwZRpw',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:      type: 'payment_intent',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:      attributes: 
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:       { amount: 14500,
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         capture_type: 'automatic',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         client_key: 'pi_r3mNmSUJiSswBejdz5wwZRpw_client_yxiZCWhjvuArnomziWqj3KuB',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         currency: 'PHP',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         description: 'VeraBelle Order — Barbue Guritu',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         livemode: false,
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         original_amount: 14500,
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         statement_descriptor: 'BARBIE CARIDO GUIRIT',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         status: 'awaiting_next_action',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         last_payment_error: null,
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         payment_method_allowed: [ 'paymaya', 'gcash', 'card', 'grab_pay' ],
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         payments: [],
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         next_action: 
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:          { type: 'redirect',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:            redirect: 
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:             { url: 'https://secure-authentication.paymongo.com/sources?id=src_3UZ4B1DK9ehaihtqt2iwiW6Q',
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:               return_url: 'http://10.93.239.99:8000/payment/paymongo/return?payment_intent_id=pi_r3mNmSUJiSswBejdz5wwZRpw&payment_intent_id=pi_r3mNmSUJiSswBejdz5wwZRpw' } },
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         payment_method_options: { card: { request_three_d_secure: 'any' } },
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         metadata: null,
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         setup_future_usage: null,
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         created_at: 1779764274,
+05-26 10:58:33.015 10830 10971 I ReactNativeJS:         updated_at: 1779764275 } } }
+05-26 10:58:33.016 10830 10971 I ReactNativeJS: '[CheckoutScreen] paymongo redirect url:', 'https://secure-authentication.paymongo.com/sources?id=src_3UZ4B1DK9ehaihtqt2iwiW6Q'

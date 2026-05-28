@@ -2,7 +2,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -24,6 +24,8 @@ import { requestJsonWithFallback } from '../app/api/auth';
 import { removeFromCart } from '../app/reducers/cart';
 import { showAuth } from '../app/reducers/ui';
 import { userLogout } from '../app/reducers/auth';
+import { notificationService } from '../utils/notifications';
+import { wsService } from '../utils/websocket';
 import getImageSource from '../utils/images';
 import { ROUTES } from '../utils';
 
@@ -50,6 +52,79 @@ const PAYMENT_METHODS = [
 const SHIPPING_FEE    = 6;
 const FREE_SHIPPING_MIN = 1500;
 const TOP_INSET = Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0;
+const ADDRESS_BOOK_KEY = 'checkout_saved_addresses';
+const SELECTED_ADDRESS_KEY = 'checkout_selected_address';
+const CUSTOMER_PROFILE_KEY = 'checkout_customer_profile';
+
+const createAddressId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+const normalizeAddressText = value => String(value || '').trim().replace(/\s+/g, ' ');
+
+const normalizeAddressLabel = value => String(value || '').trim().replace(/\s+/g, ' ');
+
+const buildAddressLabel = (address, index) => {
+  const firstLine = normalizeAddressText(address).split(/\s*[,\n]\s*/).filter(Boolean)[0] || '';
+  if (firstLine) {
+    return firstLine.slice(0, 28);
+  }
+  return `Address ${index + 1}`;
+};
+
+const normalizeSavedAddress = (entry, index = 0) => {
+  if (!entry || typeof entry !== 'object') {
+    return null;
+  }
+
+  const address = normalizeAddressText(entry.address ?? entry.line1 ?? entry.value ?? '');
+  if (!address) {
+    return null;
+  }
+
+  const label = normalizeAddressLabel(entry.label ?? entry.name ?? entry.nickname ?? '');
+  const firstName = String(entry.firstName ?? entry.name ?? entry.first ?? '').trim();
+  const lastName = String(entry.lastName ?? entry.surname ?? entry.last ?? '').trim();
+  const email = String(entry.email ?? '').trim();
+  const phone = String(entry.phone ?? '').trim();
+
+  return {
+    id: String(entry.id ?? createAddressId()),
+    label: label || buildAddressLabel(address, index),
+    address,
+    firstName,
+    lastName,
+    email,
+    phone,
+    createdAt: Number(entry.createdAt) || Date.now(),
+  };
+};
+
+const normalizeCustomerProfile = profile => {
+  if (!profile || typeof profile !== 'object') {
+    return null;
+  }
+
+  const firstName = String(profile.firstName ?? '').trim();
+  const lastName = String(profile.lastName ?? '').trim();
+  const email = String(profile.email ?? '').trim();
+  const phone = String(profile.phone ?? '').trim();
+  const addressLabel = String(profile.addressLabel ?? '').trim();
+  const address = String(profile.address ?? '').trim();
+  const notes = String(profile.notes ?? '').trim();
+
+  if (!firstName && !lastName && !email && !phone && !addressLabel && !address && !notes) {
+    return null;
+  }
+
+  return {
+    firstName,
+    lastName,
+    email,
+    phone,
+    addressLabel,
+    address,
+    notes,
+  };
+};
 
 const formatMoney = value => {
   const num = Number(value) || 0;
@@ -150,18 +225,145 @@ export default function CheckoutScreen() {
   const dispatch   = useDispatch();
   const authData   = useSelector(state => state.auth?.data ?? null);
   const cartItems  = useSelector(state => state.cart?.items ?? []);
+  const authFirstName = authData?.user?.firstName ?? authData?.firstName ?? '';
+  const authLastName = authData?.user?.lastName ?? authData?.lastName ?? '';
+  const authEmail = authData?.user?.email ?? authData?.email ?? '';
 
-  const routeItems     = route.params?.items ?? [];
-  const selectedItems  = useMemo(() => (routeItems.length ? routeItems : cartItems), [routeItems, cartItems]);
+  const selectedItems  = useMemo(() => {
+    const routeItems = route.params?.items ?? [];
+    return routeItems.length ? routeItems : cartItems;
+  }, [route.params?.items, cartItems]);
+  const addressScopeKey = authData?.user?.id ?? authData?.user?.email ?? authData?.email ?? 'guest';
+  const savedAddressesKey = `${ADDRESS_BOOK_KEY}:${addressScopeKey}`;
+  const selectedAddressKey = `${SELECTED_ADDRESS_KEY}:${addressScopeKey}`;
+  const customerProfileKey = `${CUSTOMER_PROFILE_KEY}:${addressScopeKey}`;
 
   const [checkingOut,   setCheckingOut]   = useState(false);
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS[0]?.id ?? 'gcash');
-  const [firstName,     setFirstName]     = useState(authData?.user?.firstName ?? authData?.firstName ?? '');
-  const [lastName,      setLastName]      = useState(authData?.user?.lastName  ?? authData?.lastName  ?? '');
-  const [email,         setEmail]         = useState(authData?.user?.email     ?? authData?.email     ?? '');
+  const [firstName,     setFirstName]     = useState(authFirstName);
+  const [lastName,      setLastName]      = useState(authLastName);
+  const [email,         setEmail]         = useState(authEmail);
   const [phone,         setPhone]         = useState('');
+  const [addressLabel,  setAddressLabel]  = useState('');
   const [address,       setAddress]       = useState('');
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [selectedAddressId, setSelectedAddressId] = useState('');
+  const [isCreatingAddress, setIsCreatingAddress] = useState(false);
   const [notes,         setNotes]         = useState('');
+  const [profileHydrated, setProfileHydrated] = useState(false);
+
+  const selectedSavedAddress = useMemo(
+    () => savedAddresses.find(item => item.id === selectedAddressId) ?? null,
+    [savedAddresses, selectedAddressId],
+  );
+
+  const savedAddressContact = useMemo(() => {
+    const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+    const phoneNumber = phone.trim();
+
+    if (!fullName && !phoneNumber) {
+      return '';
+    }
+
+    return [fullName, phoneNumber].filter(Boolean).join(' · ');
+  }, [firstName, lastName, phone]);
+
+  useEffect(() => {
+    let active = true;
+
+    setSavedAddresses([]);
+    setSelectedAddressId('');
+    setAddressLabel('');
+    setAddress('');
+    setIsCreatingAddress(false);
+    setProfileHydrated(false);
+
+    const hydrateCheckoutState = async () => {
+      try {
+        const [savedRaw, selectedRaw, profileRaw] = await Promise.all([
+          AsyncStorage.getItem(savedAddressesKey),
+          AsyncStorage.getItem(selectedAddressKey),
+          AsyncStorage.getItem(customerProfileKey),
+        ]);
+
+        if (!active) {
+          return;
+        }
+
+        const storedProfile = profileRaw ? normalizeCustomerProfile(JSON.parse(profileRaw)) : null;
+        const nextFirstName = storedProfile?.firstName || authFirstName;
+        const nextLastName = storedProfile?.lastName || authLastName;
+        const nextEmail = storedProfile?.email || authEmail;
+
+        setFirstName(nextFirstName);
+        setLastName(nextLastName);
+        setEmail(nextEmail);
+        setPhone(storedProfile?.phone || '');
+        setAddressLabel(storedProfile?.addressLabel || '');
+        setAddress(storedProfile?.address || '');
+        setNotes(storedProfile?.notes || '');
+
+        const rawAddresses = savedRaw ? JSON.parse(savedRaw) : [];
+        const nextAddresses = Array.isArray(rawAddresses)
+          ? rawAddresses.map((entry, index) => normalizeSavedAddress(entry, index)).filter(Boolean)
+          : [];
+        const storedSelectedId = String(selectedRaw || '').trim();
+        const nextSelected = nextAddresses.find(item => item.id === storedSelectedId) ?? nextAddresses[0] ?? null;
+
+        setSavedAddresses(nextAddresses);
+
+        if (nextSelected) {
+          setSelectedAddressId(nextSelected.id);
+          setAddressLabel(nextSelected.label);
+          setAddress(nextSelected.address);
+          setIsCreatingAddress(false);
+
+          // populate contact fields from the saved address if present
+          setFirstName(nextSelected.firstName || nextFirstName);
+          setLastName(nextSelected.lastName || nextLastName);
+          setEmail(nextSelected.email || nextEmail);
+          setPhone(nextSelected.phone || (storedProfile?.phone || ''));
+
+          if (!storedSelectedId || storedSelectedId !== nextSelected.id) {
+            await AsyncStorage.setItem(selectedAddressKey, nextSelected.id);
+          }
+        } else {
+          setIsCreatingAddress(true);
+        }
+
+        setProfileHydrated(true);
+      } catch (err) {
+        console.warn('[CheckoutScreen] Failed to load saved checkout state:', err?.message || err);
+        setProfileHydrated(true);
+      }
+    };
+
+    hydrateCheckoutState();
+
+    return () => {
+      active = false;
+    };
+  }, [savedAddressesKey, selectedAddressKey, customerProfileKey, authFirstName, authLastName, authEmail]);
+
+  useEffect(() => {
+    if (!profileHydrated) {
+      return;
+    }
+
+    const nextProfile = {
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      addressLabel: addressLabel.trim(),
+      address: address.trim(),
+      notes: notes.trim(),
+    };
+
+    AsyncStorage.setItem(customerProfileKey, JSON.stringify(nextProfile)).catch(err => {
+      console.warn('[CheckoutScreen] Failed to save checkout profile:', err?.message || err);
+    });
+  }, [profileHydrated, customerProfileKey, firstName, lastName, email, phone, addressLabel, address, notes]);
 
   const subtotal = useMemo(
     () => selectedItems.reduce((sum, item) => sum + (Number(item.price) || 0) * (item.qty ?? 1), 0),
@@ -173,8 +375,10 @@ export default function CheckoutScreen() {
   const payment  = PAYMENT_METHODS.find(m => m.id === paymentMethod);
 
   const go = (routeName, params) => {
-    try { navigation.navigate(routeName, params); } catch (_) {
-      try { navigation.navigate(routeName); } catch (__) {}
+    try { navigation.navigate(routeName, params); } catch {
+      try { navigation.navigate(routeName); } catch {
+        // ignore navigation failures
+      }
     }
   };
 
@@ -210,6 +414,138 @@ export default function CheckoutScreen() {
     );
   };
 
+  const selectSavedAddress = async nextAddress => {
+    if (!nextAddress) {
+      return;
+    }
+
+    setSelectedAddressId(nextAddress.id);
+    setAddressLabel(nextAddress.label ?? '');
+    setAddress(nextAddress.address ?? '');
+    setFirstName(nextAddress.firstName ?? firstName);
+    setLastName(nextAddress.lastName ?? lastName);
+    setPhone(nextAddress.phone ?? phone);
+    setEmail(nextAddress.email ?? email);
+    setIsCreatingAddress(false);
+
+    try {
+      await AsyncStorage.setItem(selectedAddressKey, nextAddress.id);
+    } catch (err) {
+      console.warn('[CheckoutScreen] Failed to persist selected address:', err?.message || err);
+    }
+  };
+
+  const editSavedAddress = nextAddress => {
+    if (!nextAddress) {
+      return;
+    }
+
+    setSelectedAddressId(nextAddress.id);
+    setAddressLabel(nextAddress.label ?? '');
+    setAddress(nextAddress.address ?? '');
+    setFirstName(nextAddress.firstName ?? firstName);
+    setLastName(nextAddress.lastName ?? lastName);
+    setPhone(nextAddress.phone ?? phone);
+    setEmail(nextAddress.email ?? email);
+    setIsCreatingAddress(true);
+  };
+
+  const startNewAddress = async () => {
+    setSelectedAddressId('');
+    setIsCreatingAddress(true);
+
+    try {
+      await AsyncStorage.removeItem(selectedAddressKey);
+    } catch (err) {
+      console.warn('[CheckoutScreen] Failed to clear selected address:', err?.message || err);
+    }
+  };
+
+  const saveCurrentAddress = async () => {
+    const nextAddress = normalizeAddressText(address);
+    if (!nextAddress) {
+      Alert.alert('Missing address', 'Please enter a delivery address before saving it.');
+      return;
+    }
+
+    const nextLabel = normalizeAddressLabel(addressLabel) || buildAddressLabel(nextAddress, savedAddresses.length);
+    const existingIndex = savedAddresses.findIndex(item => (
+      item.id === selectedAddressId || (
+        item.address.toLowerCase() === nextAddress.toLowerCase() &&
+        item.label.toLowerCase() === nextLabel.toLowerCase()
+      )
+    ));
+
+    const nextEntry = {
+      id: existingIndex >= 0 ? savedAddresses[existingIndex].id : createAddressId(),
+      label: nextLabel,
+      address: nextAddress,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      createdAt: existingIndex >= 0 ? savedAddresses[existingIndex].createdAt : Date.now(),
+    };
+
+    const nextAddresses = existingIndex >= 0
+      ? savedAddresses.map((item, index) => (index === existingIndex ? nextEntry : item))
+      : [...savedAddresses, nextEntry];
+
+    setSavedAddresses(nextAddresses);
+    await AsyncStorage.setItem(savedAddressesKey, JSON.stringify(nextAddresses));
+    await AsyncStorage.setItem(selectedAddressKey, nextEntry.id);
+
+    setSelectedAddressId(nextEntry.id);
+    setAddressLabel(nextEntry.label);
+    setAddress(nextEntry.address);
+    setIsCreatingAddress(false);
+
+    Alert.alert('Saved', 'This address is ready for your next order.');
+  };
+
+  const deleteSavedAddress = async id => {
+    const target = savedAddresses.find(item => item.id === id);
+    if (!target) {
+      return;
+    }
+
+    Alert.alert('Remove address', `Delete ${target.label}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          const nextAddresses = savedAddresses.filter(item => item.id !== id);
+          setSavedAddresses(nextAddresses);
+
+          try {
+            await AsyncStorage.setItem(savedAddressesKey, JSON.stringify(nextAddresses));
+
+            if (selectedAddressId === id) {
+              await AsyncStorage.removeItem(selectedAddressKey);
+
+              if (nextAddresses.length) {
+                const nextSelected = nextAddresses[0];
+                setSelectedAddressId(nextSelected.id);
+                setAddressLabel(nextSelected.label);
+                setAddress(nextSelected.address);
+                setIsCreatingAddress(false);
+                await AsyncStorage.setItem(selectedAddressKey, nextSelected.id);
+              } else {
+                setSelectedAddressId('');
+                setAddressLabel('');
+                setAddress('');
+                setIsCreatingAddress(true);
+              }
+            }
+          } catch (err) {
+            console.warn('[CheckoutScreen] Failed to delete saved address:', err?.message || err);
+          }
+        },
+      },
+    ]);
+  };
+
   // =========================================================================
   // PAYMONGO FLOW
   // Step 1 → Ask Symfony backend to create Payment Intent (uses secret key)
@@ -230,7 +566,7 @@ export default function CheckoutScreen() {
           );
           if (!proceed) return false;
         }
-      } catch (e) {
+      } catch {
         // ignore URL parse errors and continue
       }
 
@@ -357,7 +693,8 @@ export default function CheckoutScreen() {
             [{ text: 'OK', onPress: () => null }],
           );
           return true; // Let order submission continue
-        } catch (error) {
+        } catch (err) {
+          console.warn('[CheckoutScreen] Failed to open payment redirect:', err?.message || err);
           Alert.alert('Cannot Open Browser', 'Please open this link manually:\n\n' + redirectUrl);
           return false;
         }
@@ -395,6 +732,10 @@ export default function CheckoutScreen() {
           { text: 'Sign in', onPress: () => dispatch(showAuth(true)) },
         ]);
         return;
+      }
+
+      if (selectedAddressId) {
+        await AsyncStorage.setItem(selectedAddressKey, selectedAddressId);
       }
 
       // ── If PayMongo method selected, run PayMongo flow first ──────────────
@@ -436,6 +777,7 @@ export default function CheckoutScreen() {
             lastName,
             email,
             phone,
+            addressLabel,
             address,
             notes,
           },
@@ -484,6 +826,36 @@ export default function CheckoutScreen() {
 
       await AsyncStorage.setItem('latest_orders', JSON.stringify([latestOrder]));
       selectedItems.forEach(item => dispatch(removeFromCart(item.cartItemId)));
+
+      // Notify locally and via websocket about the new order
+      try {
+        // Local in-app notification and OS notification
+        const notifPayload = {
+          id: `order-${orderId}-${Date.now()}`,
+          emoji: '📦',
+          title: `Order ${orderId}`,
+          body: `Your order ${orderId} was placed successfully.`,
+          text: `Order ${orderId} placed`,
+          time: 'Just now',
+          unread: true,
+          data: { orderId, total: data.total ?? totalLocal },
+        };
+
+        // Emit in-app listeners
+        notificationService.emitNotification(notifPayload);
+
+        // Show a local OS notification as well
+        notificationService.showLocalNotification(`Order ${orderId}`, `Your order was placed successfully.`, { orderId });
+
+        // Notify backend/admin via websocket (if connected)
+        try {
+          wsService.send({ type: 'order.created', order: latestOrder });
+        } catch (wsErr) {
+          console.warn('[Checkout] WebSocket notify failed:', wsErr?.message || wsErr);
+        }
+      } catch (e) {
+        console.warn('[Checkout] Notification handling failed:', e?.message || e);
+      }
 
       go(ROUTES.ORDER_SUCCESS, {
         orderId,
@@ -546,35 +918,134 @@ export default function CheckoutScreen() {
 
         {/* Shipping */}
         <View style={st.card}>
-          <Text style={st.sectionTitle}>Shipping address</Text>
-          <View style={st.row}>
-            <View style={[st.group, st.groupLeft]}>
-              <Text style={st.label}>First name *</Text>
-              <TextInput value={firstName} onChangeText={setFirstName} placeholder="First name" style={st.input} autoCapitalize="words" />
-            </View>
-            <View style={st.group}>
-              <Text style={st.label}>Last name *</Text>
-              <TextInput value={lastName} onChangeText={setLastName} placeholder="Last name" style={st.input} autoCapitalize="words" />
-            </View>
+          <View style={st.sectionHeaderRow}>
+            <Text style={st.sectionTitle}>Shipping address</Text>
+            <TouchableOpacity onPress={startNewAddress} activeOpacity={0.8}>
+              <Text style={st.sectionAction}>New address</Text>
+            </TouchableOpacity>
           </View>
-          <View style={st.row}>
-            <View style={[st.group, st.groupLeft]}>
-              <Text style={st.label}>Email *</Text>
-              <TextInput value={email} onChangeText={setEmail} placeholder="Email" style={st.input} keyboardType="email-address" autoCapitalize="none" />
+
+          {savedAddresses.length ? (
+            <View style={st.savedBlock}>
+              <Text style={st.savedHint}>Tap a saved address to reuse it.</Text>
+              {savedAddresses.map(item => {
+                const active = item.id === selectedAddressId;
+
+                const itemFullName = `${(item.firstName || firstName).trim()} ${(item.lastName || lastName).trim()}`.trim();
+                const itemPhone = String(item.phone || phone || '').trim();
+                const itemContact = [itemFullName, itemPhone].filter(Boolean).join(' · ');
+
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={[st.savedCard, active && st.savedCardActive]}
+                    onPress={() => selectSavedAddress(item)}
+                    activeOpacity={0.85}
+                  >
+                    <View style={st.savedCardMain}>
+                      <View style={st.savedCardHead}>
+                        <Text style={[st.savedLabel, active && st.savedLabelActive]} numberOfLines={1}>
+                          {item.label}
+                        </Text>
+                        {active ? (
+                          <View style={st.savedPill}>
+                            <Text style={st.savedPillTxt}>Selected</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      {itemContact ? (
+                        <Text style={st.savedMeta} numberOfLines={1}>
+                          {itemContact}
+                        </Text>
+                      ) : null}
+                      <Text style={st.savedAddress} numberOfLines={2}>{item.address}</Text>
+                    </View>
+                    <View style={st.savedActions}>
+                      <TouchableOpacity
+                        style={[st.savedActionBtn, active && st.savedActionBtnActive]}
+                        onPress={() => selectSavedAddress(item)}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={[st.savedActionBtnTxt, active && st.savedActionBtnTxtActive]}>
+                          {active ? 'Selected' : 'Use'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={st.savedActionBtn}
+                        onPress={() => editSavedAddress(item)}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={st.savedActionBtnTxt}>Edit</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={st.savedDeleteBtn}
+                        onPress={() => deleteSavedAddress(item.id)}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={st.savedDelete}>Remove</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-            <View style={st.group}>
-              <Text style={st.label}>Phone *</Text>
-              <TextInput value={phone} onChangeText={setPhone} placeholder="09171234567" style={st.input} keyboardType="phone-pad" />
+          ) : null}
+
+          {!isCreatingAddress && selectedSavedAddress ? (
+            <View style={st.currentAddressCard}>
+              <Text style={st.currentAddressLabel}>Selected address</Text>
+              <Text style={st.currentAddressTitle}>{selectedSavedAddress.label}</Text>
+              <Text style={st.currentAddressText}>{selectedSavedAddress.address}</Text>
             </View>
-          </View>
-          <View style={st.rowFull}>
-            <Text style={st.label}>Complete address *</Text>
-            <TextInput value={address} onChangeText={setAddress} placeholder="Street, City, Province, Postal Code" style={[st.input, st.textArea]} multiline textAlignVertical="top" />
-          </View>
-          <View style={st.rowFull}>
-            <Text style={st.label}>Order notes</Text>
-            <TextInput value={notes} onChangeText={setNotes} placeholder="Any special requests?" style={[st.input, st.textArea]} multiline textAlignVertical="top" />
-          </View>
+          ) : null}
+
+          {isCreatingAddress ? (
+            <View style={st.addressForm}>
+              <View style={st.rowFull}>
+                <Text style={st.label}>Address label</Text>
+                <TextInput
+                  value={addressLabel}
+                  onChangeText={setAddressLabel}
+                  placeholder="Home, work, condo"
+                  style={st.input}
+                  autoCapitalize="words"
+                />
+              </View>
+
+              <View style={st.row}>
+                <View style={[st.group, st.groupLeft]}>
+                  <Text style={st.label}>First name *</Text>
+                  <TextInput value={firstName} onChangeText={setFirstName} placeholder="First name" style={st.input} autoCapitalize="words" />
+                </View>
+                <View style={st.group}>
+                  <Text style={st.label}>Last name *</Text>
+                  <TextInput value={lastName} onChangeText={setLastName} placeholder="Last name" style={st.input} autoCapitalize="words" />
+                </View>
+              </View>
+              <View style={st.row}>
+                <View style={[st.group, st.groupLeft]}>
+                  <Text style={st.label}>Email *</Text>
+                  <TextInput value={email} onChangeText={setEmail} placeholder="Email" style={st.input} keyboardType="email-address" autoCapitalize="none" />
+                </View>
+                <View style={st.group}>
+                  <Text style={st.label}>Phone *</Text>
+                  <TextInput value={phone} onChangeText={setPhone} placeholder="09171234567" style={st.input} keyboardType="phone-pad" />
+                </View>
+              </View>
+              <View style={st.rowFull}>
+                <Text style={st.label}>Complete address *</Text>
+                <TextInput value={address} onChangeText={setAddress} placeholder="Street, City, Province, Postal Code" style={[st.input, st.textArea]} multiline textAlignVertical="top" />
+              </View>
+              <View style={st.rowFull}>
+                <Text style={st.label}>Order notes</Text>
+                <TextInput value={notes} onChangeText={setNotes} placeholder="Any special requests?" style={[st.input, st.textArea]} multiline textAlignVertical="top" />
+              </View>
+
+              <TouchableOpacity style={st.saveAddressBtn} onPress={saveCurrentAddress} activeOpacity={0.9}>
+                <Text style={st.saveAddressBtnTxt}>{selectedSavedAddress ? 'Update saved address' : 'Save address'}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </View>
 
         {/* Payment Method */}
@@ -659,7 +1130,33 @@ const st = StyleSheet.create({
   headerCount:       { width: 72, textAlign: 'right', fontSize: 11, fontWeight: '600', color: C.inkSoft },
   content:           { padding: 16, paddingBottom: 28 },
   card:              { backgroundColor: C.white, borderWidth: 1, borderColor: C.border, borderRadius: 2, padding: 16, marginBottom: 12 },
+  sectionHeaderRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   sectionTitle:      { fontSize: 15, fontWeight: '800', color: C.black, marginBottom: 14 },
+  sectionAction:     { fontSize: 11, fontWeight: '800', color: C.inkSoft, letterSpacing: 0.6, textTransform: 'uppercase' },
+  savedBlock:        { marginBottom: 12 },
+  savedHint:         { fontSize: 11, color: C.inkSoft, marginBottom: 10 },
+  savedCard:         { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', borderWidth: 1, borderColor: C.border, borderRadius: 2, padding: 12, marginBottom: 8, backgroundColor: C.white },
+  savedCardActive:   { borderColor: C.black, backgroundColor: 'rgba(13,13,13,0.03)' },
+  savedCardMain:     { flex: 1, paddingRight: 12 },
+  savedCardHead:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  savedLabel:        { flex: 1, fontSize: 13, fontWeight: '800', color: C.ink },
+  savedLabelActive:  { color: C.black },
+  savedMeta:         { fontSize: 10, fontWeight: '700', color: C.inkSoft, letterSpacing: 0.2, marginBottom: 3 },
+  savedAddress:      { fontSize: 12, color: C.inkSoft, lineHeight: 17 },
+  savedPill:         { backgroundColor: C.black, borderRadius: 20, paddingHorizontal: 7, paddingVertical: 2 },
+  savedPillTxt:      { fontSize: 9, fontWeight: '700', color: C.white, letterSpacing: 0.3 },
+  savedActions:      { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, flexWrap: 'wrap' },
+  savedActionBtn:    { minHeight: 30, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center', backgroundColor: C.white },
+  savedActionBtnActive:{ borderColor: C.black, backgroundColor: C.black },
+  savedActionBtnTxt: { fontSize: 11, fontWeight: '800', color: C.ink },
+  savedActionBtnTxtActive:{ color: C.white },
+  savedDeleteBtn:    { minHeight: 30, paddingHorizontal: 12, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(157,90,90,0.08)' },
+  savedDelete:       { fontSize: 11, fontWeight: '800', color: '#9D5A5A' },
+  currentAddressCard:{ borderWidth: 1, borderColor: C.border, borderRadius: 2, backgroundColor: 'rgba(13,13,13,0.02)', padding: 12, marginBottom: 12 },
+  currentAddressLabel:{ fontSize: 10, fontWeight: '800', color: C.inkSoft, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 6 },
+  currentAddressTitle:{ fontSize: 13, fontWeight: '800', color: C.black, marginBottom: 4 },
+  currentAddressText: { fontSize: 12, color: C.ink, lineHeight: 18 },
+  addressForm:       { marginTop: 4 },
   lineItem:          { flexDirection: 'row', marginBottom: 12 },
   thumb:             { width: 56, height: 68, borderRadius: 2, backgroundColor: C.cream, marginRight: 10 },
   thumbFallback:     { width: 56, height: 68, borderRadius: 2, backgroundColor: C.cream, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
@@ -675,6 +1172,8 @@ const st = StyleSheet.create({
   label:             { fontSize: 11, fontWeight: '800', color: C.ink, letterSpacing: 1, marginBottom: 6, textTransform: 'uppercase' },
   input:             { borderWidth: 1, borderColor: C.border, borderRadius: 2, paddingHorizontal: 12, paddingVertical: 12, fontSize: 14, color: C.ink, backgroundColor: C.white },
   textArea:          { minHeight: 100, textAlignVertical: 'top' },
+  saveAddressBtn:    { borderWidth: 1, borderColor: C.black, backgroundColor: 'rgba(13,13,13,0.04)', borderRadius: 2, paddingVertical: 13, alignItems: 'center', marginTop: 2, marginBottom: 12 },
+  saveAddressBtnTxt: { fontSize: 12, fontWeight: '800', letterSpacing: 0.3, color: C.black },
   paymentRow:        { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderWidth: 1, borderColor: C.border, borderRadius: 2, marginBottom: 10 },
   paymentRowActive:  { backgroundColor: 'rgba(196,160,160,0.06)' },
   paymentEmoji:      { fontSize: 20, width: 28, textAlign: 'center', marginRight: 12 },

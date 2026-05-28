@@ -126,7 +126,9 @@ const Register = () => {
 
         <View style={st.hero}>
           <View style={st.heroGlow} pointerEvents="none" />
-          <Text style={st.brand}>VERABELLE</Text>
+          <TouchableOpacity activeOpacity={0.8} onLongPress={() => navigation.navigate(ROUTES.DEBUG_HOST)}>
+            <Text style={st.brand}>VERABELLE</Text>
+          </TouchableOpacity>
           <Text style={st.tagline}>Join us — save favorites & track orders</Text>
         </View>
 

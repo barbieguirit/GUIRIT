@@ -1,0 +1,12 @@
+{
+  "name": "ws-demo",
+  "version": "1.0.0",
+  "description": "Small WebSocket demo server for local realtime testing",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.13.0"
+  }
+}

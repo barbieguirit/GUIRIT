@@ -4,6 +4,7 @@ export default {
   // Auth
   LOGIN: 'Login',
   REGISTER: 'Register',
+  DEBUG_HOST: 'DebugHost',
 
   // Main
   HOME: 'Home',

@@ -1,0 +1,155 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "bundle release",
+			"type": "shell",
+			"command": "cd android; .\\gradlew bundleRelease",
+			"isBackground": false,
+			"problemMatcher": [
+				"$gradle"
+			],
+			"group": "build"
+		},
+		{
+			"label": "signing report",
+			"type": "shell",
+			"command": "cd android; .\\gradlew signingReport",
+			"isBackground": false,
+			"problemMatcher": [
+				"$gradle"
+			],
+			"group": "build"
+		},
+		{
+			"label": "bundleRelease-validate",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"android",
+				"&&",
+				".\\gradlew",
+				"bundleRelease"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			],
+			"group": "build"
+		},
+		{
+			"label": "clean-bundleRelease-validate",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"android",
+				"&&",
+				".\\gradlew",
+				"clean",
+				"bundleRelease"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			],
+			"group": "build"
+		},
+		{
+			"label": "clean-bundleRelease-validate-2",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"android",
+				"&&",
+				".\\gradlew",
+				"clean",
+				"bundleRelease"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			],
+			"group": "build"
+		},
+		{
+			"label": "bundleRelease-only-validate",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"android",
+				"&&",
+				".\\gradlew",
+				"bundleRelease"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			],
+			"group": "build"
+		},
+		{
+			"label": "bundleRelease-no-daemon-validate",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"android",
+				"&&",
+				".\\gradlew",
+				"bundleRelease"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			],
+			"group": "build"
+		},
+		{
+			"label": "signingReport-validate-cleanup",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"android",
+				"&&",
+				".\\gradlew",
+				"signingReport"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			],
+			"group": "build"
+		},
+		{
+			"label": "assembleRelease-check-apk-name",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"android",
+				"&&",
+				".\\gradlew",
+				"assembleRelease"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			],
+			"group": "build"
+		},
+		{
+			"label": "assembleRelease-check-apk-name-2",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"android",
+				"&&",
+				".\\gradlew",
+				"assembleRelease"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			],
+			"group": "build"
+		}
+	]
+}

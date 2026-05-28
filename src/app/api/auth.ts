@@ -13,6 +13,7 @@ const MANUAL_API_HOST = '';
 const API_PORT = 8000;
 const REQUEST_TIMEOUT_MS = 5000;
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
+const RUNTIME_MANUAL_HOST_KEY = 'MANUAL_API_HOST_RUNTIME';
 
 const HARD_CODED_PRODUCTS = [
   {
@@ -214,6 +215,33 @@ function normalizeHost(input) {
   }
 }
 
+function toReadableName(value) {
+  if (!value) {
+    return '';
+  }
+
+  return String(value)
+    .trim()
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .filter(Boolean)
+    .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
+function deriveRegisterNames({ firstName, lastName, username, email }) {
+  const emailLocalPart = String(email || '').trim().split('@')[0] || '';
+  const source = firstName || lastName || username || emailLocalPart || email || '';
+  const normalizedSource = toReadableName(source) || 'Customer';
+  const sourceParts = normalizedSource.split(' ').filter(Boolean);
+
+  return {
+    first_name: toReadableName(firstName) || sourceParts[0] || normalizedSource,
+    last_name: toReadableName(lastName) || sourceParts.slice(1).join(' ') || sourceParts[0] || 'User',
+  };
+}
+
 function getDevServerHost() {
   const scriptURL = NativeModules?.SourceCode?.scriptURL;
   if (!scriptURL) {
@@ -294,7 +322,16 @@ function getBaseUrls() {
 }
 
 async function requestJson(path, options) {
-  const baseUrls = getBaseUrls();
+  // Allow a runtime override (set via AsyncStorage) so testers can point
+  // the app to a different host without rebuilding the binary.
+  const runtimeManual = await AsyncStorage.getItem(RUNTIME_MANUAL_HOST_KEY);
+  let baseUrls = getBaseUrls();
+  if (runtimeManual) {
+    const runtimeNormalized = normalizeBaseUrl(runtimeManual) || runtimeManual.replace(/\/+$/g, '');
+    if (runtimeNormalized) {
+      baseUrls = [runtimeNormalized, ...baseUrls.filter(u => u !== runtimeNormalized)];
+    }
+  }
   let lastNetworkError = null;
 
   for (const baseUrl of baseUrls) {
@@ -350,18 +387,41 @@ async function requestJson(path, options) {
     }
   }
 
+  // Provide a cleaner, actionable error message for common ngrok / tunnel issues.
+  const originalErr = lastNetworkError?.message || 'Network request failed';
+  let sanitizedOriginal = originalErr;
+
+  if (/ngrok|ngrok-free|ERR_NGROK/i.test(originalErr)) {
+    sanitizedOriginal = `The ngrok tunnel appears to be offline (${originalErr}).`;
+  }
+
   throw new Error(
     `Cannot reach API server. Tried: ${baseUrls.join(', ')}. ` +
-      `Start backend on port ${API_PORT} and ensure it listens on 0.0.0.0, ` +
-      `or set MANUAL_API_HOST in src/app/api/auth.js. ` +
-      `For mobile data, use a public API URL via MANUAL_API_BASE_URL. ` +
-      `For Android USB device, run: adb reverse tcp:${API_PORT} tcp:${API_PORT}. ` +
-      `Original error: ${lastNetworkError?.message || 'Network request failed'}`,
+      `Start your backend on port ${API_PORT} and ensure it listens on 0.0.0.0, ` +
+      `or set a manual API URL. Options:\n` +
+      `  • Add an ".env" variable named API_URL (preferred) with a full URL (e.g. https://my-tunnel.ngrok.io),\n` +
+      `  • Or edit MANUAL_API_BASE_URL / MANUAL_API_HOST in src/app/api/auth.ts to point to your dev host.\n` +
+      `For Android USB device testing, you can run: adb reverse tcp:${API_PORT} tcp:${API_PORT}.\n` +
+      `Original error: ${sanitizedOriginal}`,
   );
 }
 
 export async function requestJsonWithFallback(path, options) {
   return requestJson(path, options);
+}
+
+// Runtime helpers: allow setting a manual API host at runtime without
+// rebuilding. Useful for testing release builds on devices.
+export async function setRuntimeApiHost(hostOrUrl) {
+  if (!hostOrUrl) {
+    await AsyncStorage.removeItem(RUNTIME_MANUAL_HOST_KEY);
+  } else {
+    await AsyncStorage.setItem(RUNTIME_MANUAL_HOST_KEY, hostOrUrl.trim());
+  }
+}
+
+export async function clearRuntimeApiHost() {
+  await AsyncStorage.removeItem(RUNTIME_MANUAL_HOST_KEY);
 }
 
 export async function fetchProductsCatalog() {
@@ -397,9 +457,10 @@ export async function authLogin({ username, email, password }) {
   }
 }
 
-export async function authRegister({ username, email, password }) {
+export async function authRegister({ username, email, password, firstName, lastName }) {
   const normalizedEmail = email || username;
   const normalizedUsername = username || normalizedEmail;
+  const { first_name, last_name } = deriveRegisterNames({ firstName, lastName, username: normalizedUsername, email: normalizedEmail });
 
   // Step 1: Register
   const { response, data, url } = await requestJson('/api/register', {
@@ -408,10 +469,22 @@ export async function authRegister({ username, email, password }) {
       Accept: 'application/json',
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ student_id: normalizedEmail, username: normalizedUsername, email: normalizedEmail, password }),
+    body: JSON.stringify({
+      first_name,
+      last_name,
+      student_id: normalizedEmail,
+      username: normalizedUsername,
+      email: normalizedEmail,
+      password,
+    }),
   });
 
-  console.log('[authRegister] POST', url, { username: normalizedUsername, email: normalizedEmail });
+  console.log('[authRegister] POST', url, {
+    username: normalizedUsername,
+    email: normalizedEmail,
+    first_name,
+    last_name,
+  });
   console.log('[authRegister] response', response.status, data);
 
   if (!response.ok) {
@@ -448,24 +521,47 @@ export async function authRegister({ username, email, password }) {
 }
 
 export async function authSocialLogin({ idToken, email, displayName, photoURL }) {
-  // Send Firebase Google ID token to your backend for verification
-  const { response, data, url } = await requestJson('/api/customer/social-login', {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ idToken, email, displayName, photoURL, provider: 'google' }),
-  });
+  // Try to sync the Firebase Google sign-in to the backend, but do not block
+  // the user from entering the app when the API is offline or unreachable.
+  try {
+    const { response, data, url } = await requestJson('/api/customer/social-login', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ idToken, email, displayName, photoURL, provider: 'google' }),
+    });
 
-  console.log('[authSocialLogin] POST', url, { email });
-  console.log('[authSocialLogin] response', response.status, data);
+    console.log('[authSocialLogin] POST', url, { email });
+    console.log('[authSocialLogin] response', response.status, data);
 
-  if (response.ok) {
-    await AsyncStorage.setItem('token', data.token);
-    console.log('[authSocialLogin] token saved:', data.token);
-    return data;
-  } else {
+    if (response.ok) {
+      await AsyncStorage.setItem('token', data.token);
+      console.log('[authSocialLogin] token saved:', data.token);
+      return data;
+    }
+
     throw new Error(data.error || data.message || 'Social login failed');
+  } catch (error) {
+    const message = error?.message || '';
+    if (
+      message.includes('Cannot reach API server') ||
+      message.includes('Network request failed') ||
+      /timeout|timed out|aborted/i.test(message)
+    ) {
+      console.warn('[authSocialLogin] backend unavailable, continuing with Firebase session only');
+      return {
+        token: null,
+        provider: 'google',
+        backendSynced: false,
+        email,
+        displayName,
+        photoURL,
+        message: 'Signed in with Google. Backend sync will retry when the API is available.',
+      };
+    }
+
+    throw error;
   }
 }

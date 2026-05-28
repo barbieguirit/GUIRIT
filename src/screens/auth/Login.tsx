@@ -171,7 +171,9 @@ const Login = () => {
 
         <View style={st.hero}>
           <View style={st.heroGlow} pointerEvents="none" />
-          <Text style={st.brand}>VERABELLE</Text>
+          <TouchableOpacity activeOpacity={0.8} onLongPress={() => navigation.navigate(ROUTES.DEBUG_HOST)}>
+            <Text style={st.brand}>VERABELLE</Text>
+          </TouchableOpacity>
           <Text style={st.tagline}>Sign in to track orders & checkout faster</Text>
         </View>
 

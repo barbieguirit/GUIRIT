@@ -7,6 +7,7 @@
 
 import { Alert } from 'react-native';
 import messaging from '@react-native-firebase/messaging';
+import notifee, { AndroidImportance } from '@notifee/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestJsonWithFallback } from '../app/api/auth';
 
@@ -45,6 +46,9 @@ class NotificationService {
     } else {
       console.warn('[Notifications] Permission denied');
     }
+
+    // Also request notifee permission (required for iOS local notifications)
+    await notifee.requestPermission();
   }
 
   async _saveFCMToken() {
@@ -64,14 +68,47 @@ class NotificationService {
     });
   }
 
+  // ─── Local Notification Helpers ───────────────────────────────────────────
+
+  async _createChannel() {
+    return await notifee.createChannel({
+      id: 'default',
+      name: 'Default Channel',
+      importance: AndroidImportance.HIGH,
+    });
+  }
+
+  async showLocalNotification(title, body, data = {}) {
+    try {
+      const channelId = await this._createChannel();
+      await notifee.displayNotification({
+        title,
+        body,
+        android: { channelId },
+        data,
+      });
+    } catch (e) {
+      console.warn('[Notifications] Local notification failed:', e.message);
+    }
+  }
+
+  // ─── FCM Handlers ─────────────────────────────────────────────────────────
+
   _onForegroundMessage() {
     const unsubscribe = messaging().onMessage(async remoteMessage => {
       console.log('[Notifications] Foreground message:', remoteMessage);
       const payload = this._normalizeRemoteMessage(remoteMessage);
       const { title, body } = remoteMessage.notification || {};
+
+      // Show as a real local notification instead of Alert
       if (title || body) {
-        Alert.alert(title || 'Notification', body || '');
+        await this.showLocalNotification(
+          title || 'Notification',
+          body || '',
+          payload.data,
+        );
       }
+
       this._emit(payload);
     });
 
@@ -109,6 +146,8 @@ class NotificationService {
   async getFCMToken() {
     return AsyncStorage.getItem('fcmToken');
   }
+
+  // ─── Order Status Watcher ─────────────────────────────────────────────────
 
   _startOrderStatusWatcher() {
     if (this.orderWatcherTimer) {
@@ -186,6 +225,14 @@ class NotificationService {
       const previousStatus = previousSnapshot[orderId];
       if (previousStatus && previousStatus !== status) {
         const formattedStatus = this._formatOrderStatus(status);
+
+        // Show a local notification for order status changes
+        this.showLocalNotification(
+          `Order ${orderId}`,
+          `Order ${orderId} is now ${formattedStatus}`,
+          { orderId, previousStatus, status, formattedStatus },
+        );
+
         this._emit({
           id: `${orderId}-${Date.now()}`,
           emoji: '📦',
@@ -206,6 +253,8 @@ class NotificationService {
 
     await AsyncStorage.setItem(ORDER_STATUS_SNAPSHOT_KEY, JSON.stringify(nextSnapshot));
   }
+
+  // ─── Listener Management ──────────────────────────────────────────────────
 
   onNotification(handler) {
     if (typeof handler !== 'function') return () => {};
